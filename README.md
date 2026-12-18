@@ -1,7 +1,7 @@
 # taxpayerjanataparty-site
 
 
-Source for [taxpayerjanataparty.org](https://taxpayerjanataparty.org/), a static one-page site (HTML, CSS, vanilla JS) with a Netlify function for the visitor counter.
+Source for [taxpayerjanataparty.org](https://taxpayerjanataparty.org/), a one-page site (HTML, CSS, vanilla JS) served by a small Node.js server (`server.js`) on Hostinger, which also runs the visitor counter.
 Downloaded from the live site on 2 Dec 2026.
 
 ## What the site is built on
@@ -27,14 +27,28 @@ Only the Google Fonts need internet; without it the browser uses a fallback font
 | `images/logo.png` | Logo (1024x558, 580 KB) |
 | `robots.txt`, `sitemap.xml` | SEO |
 | `404.html` | Firebase's default "Page Not Found" page |
-| `netlify.toml`, `package.json`, `netlify/functions/visitor.mjs` | Netlify setup and serverless function for the visitor counter |
+| `server.js`, `package.json` | Node.js server: serves the site and the visitor counter API (`/api/visitor`) |
 
-## What does not carry over by itself
+## Visitor counter on Hostinger
+
+`server.js` uses only Node built-ins, so there is nothing to install. It:
+- serves the site files (and hides `server.js`, `package.json` and dotfiles),
+- answers `GET /api/visitor` with the totals and `POST /api/visitor` to count a visit,
+- looks up the visitor's country and city on the server (ipwho.is, then ip-api.com),
+- saves the counts to `~/tjp-data/visitor-stats.json`, outside the deployed folder,
+  so a new deploy does not reset them. Set `VISITOR_DATA_FILE` to use another path.
+
+Hostinger build settings for this site: app type **Other**, entry file **server.js**,
+Node 22, no build command, no output directory.
+
+Run it locally with `node server.js` and open http://localhost:3000.
+
+## What did not carry over by itself (notes from the move)
 
 1. **Join form.** It posts to formsubmit.co, not Google, so it keeps working on any host.
    The redirect after submit is hard-coded to `https://taxpayerjanataparty.org/thank-you.html`,
    which is fine once the domain points to the new host.
-2. **Visitor Insights widget.** It needs the Netlify function plus Netlify Blobs storage.
+2. **Visitor Insights widget.** (Now fixed by `server.js`, see above.) It used to need a Netlify function plus Netlify Blobs storage.
    On Firebase today that function does not exist, so the widget falls back to
    `api.countapi.xyz` (that service has shut down) and `https://ip-api.com` (the free
    tier is HTTP only, HTTPS needs a paid key). In practice the widget is broken on the

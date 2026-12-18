@@ -1,10 +1,6 @@
 (function () {
-  const API = "/.netlify/functions/visitor";
+  const API = "/api/visitor";
   const SESSION_KEY = "tjp_visit_tracked";
-  const KNOWN_COUNTRIES_KEY = "tjp_known_countries";
-  const COUNTAPI_NS = "tjp";
-  const COUNTAPI_VISITS = "visits";
-  const COMMON_COUNTRIES = ["IN", "US", "GB", "CA", "AU", "DE", "AE", "SG", "FR", "NL"];
 
   const els = {
     total: document.getElementById("visitor-total"),
@@ -100,95 +96,6 @@
     renderRecent(data.recent);
   }
 
-  async function fetchGeo() {
-    const res = await fetch(
-      "https://ip-api.com/json/?fields=status,country,countryCode,regionName,city"
-    );
-    const data = await res.json();
-    if (data.status !== "success") throw new Error("geo lookup failed");
-    return {
-      country: data.country,
-      code: data.countryCode,
-      city: data.city,
-      region: data.regionName,
-    };
-  }
-
-  function rememberCountry(code) {
-    if (!code) return;
-    const known = JSON.parse(localStorage.getItem(KNOWN_COUNTRIES_KEY) || "[]");
-    if (!known.includes(code)) {
-      known.push(code);
-      localStorage.setItem(KNOWN_COUNTRIES_KEY, JSON.stringify(known));
-    }
-  }
-
-  async function countApiHit(key) {
-    await fetch(`https://api.countapi.xyz/hit/${COUNTAPI_NS}/${key}`);
-  }
-
-  async function countApiGet(key) {
-    const res = await fetch(`https://api.countapi.xyz/get/${COUNTAPI_NS}/${key}`);
-    const data = await res.json();
-    return Number(data.value) || 0;
-  }
-
-  async function fallbackTrack() {
-    const you = await fetchGeo();
-    rememberCountry(you.code);
-
-    await countApiHit(COUNTAPI_VISITS);
-    await countApiHit(`country-${you.code.toLowerCase()}`);
-
-    const total = await countApiGet(COUNTAPI_VISITS);
-    const topCountries = await fallbackTopCountries();
-
-    return {
-      total,
-      you,
-      topCountries,
-      recent: [
-        {
-          country: you.country,
-          code: you.code,
-          city: you.city,
-          region: you.region,
-          at: new Date().toISOString(),
-        },
-      ],
-      fallback: true,
-    };
-  }
-
-  async function fallbackTopCountries() {
-    const known = JSON.parse(localStorage.getItem(KNOWN_COUNTRIES_KEY) || "[]");
-    const codes = [...new Set([...COMMON_COUNTRIES, ...known])];
-    const counts = await Promise.all(
-      codes.map(async (code) => ({
-        code,
-        count: await countApiGet(`country-${code.toLowerCase()}`),
-      }))
-    );
-    return counts.filter((c) => c.count > 0).sort((a, b) => b.count - a.count).slice(0, 8);
-  }
-
-  async function fallbackStats() {
-    const total = await countApiGet(COUNTAPI_VISITS);
-    let you = null;
-    try {
-      you = await fetchGeo();
-    } catch {
-      /* ignore */
-    }
-    return {
-      total,
-      you,
-      topCountries: await fallbackTopCountries(),
-      recent: [],
-      fallback: true,
-    };
-  }
-
   async function apiGet() {
     const res = await fetch(API);
     if (!res.ok) throw new Error("stats unavailable");
@@ -204,19 +111,18 @@
   async function init() {
     try {
       if (!sessionStorage.getItem(SESSION_KEY)) {
-        sessionStorage.setItem(SESSION_KEY, "1");
+        const data = await apiTrack();
+        render(data);
+        // Mark the visit only after it was counted, so a failed attempt is retried.
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(data.you || null));
+      } else {
+        const data = await apiGet();
         try {
-          render(await apiTrack());
-          return;
+          data.you = JSON.parse(sessionStorage.getItem(SESSION_KEY));
         } catch {
-          render(await fallbackTrack());
-          return;
+          /* older session value */
         }
-      }
-      try {
-        render(await apiGet());
-      } catch {
-        render(await fallbackStats());
+        render(data);
       }
     } catch {
       if (els.total) els.total.textContent = "—";
